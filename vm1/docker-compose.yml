@@ -1,0 +1,69 @@
+services:
+  postgres_db:
+    image: postgres:16-alpine
+    container_name: postgres_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./postgres-init/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - red_vm1
+
+  ms1-negocio:
+    build: ./ms1-negocio
+    container_name: ms1_negocio
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres_db:5432/db_negocio
+    ports:
+      - "8001:8001"
+    depends_on:
+      postgres_db:
+        condition: service_healthy
+    networks:
+      - red_vm1
+
+  api-gateway:
+    build: ./api-gateway
+    container_name: api_gateway
+    restart: unless-stopped
+    environment:
+      MS1_URL: http://ms1-negocio:8001
+      MS2_URL: http://${VM2_IP}:8002
+    ports:
+      - "8000:8000"
+    depends_on:
+      - ms1-negocio
+    networks:
+      - red_vm1
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: http://${VM1_IP}:8000
+    container_name: frontend_web
+    restart: unless-stopped
+    ports:
+      - "3000:80"
+    depends_on:
+      - api-gateway
+    networks:
+      - red_vm1
+
+volumes:
+  pg_data:
+
+networks:
+  red_vm1:
+    driver: bridge

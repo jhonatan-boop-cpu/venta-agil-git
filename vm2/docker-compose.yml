@@ -1,0 +1,81 @@
+services:
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - red_vm2
+
+  ms2-reportes:
+    build: ./ms2-reportes
+    container_name: ms2_reportes
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${VM1_IP}:5432/db_reportes
+      RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASS}@rabbitmq:5672/
+      RABBITMQ_QUEUE: ${RABBITMQ_QUEUE}
+    ports:
+      - "8002:8002"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - red_vm2
+
+  worker_1:
+    build: ./worker
+    container_name: worker_1
+    restart: unless-stopped
+    environment:
+      WORKER_NAME: worker-1
+      RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASS}@rabbitmq:5672/
+      RABBITMQ_QUEUE: ${RABBITMQ_QUEUE}
+      MS1_URL: http://${VM1_IP}:8001
+      MS2_URL: http://ms2-reportes:8002
+      PROCESSING_DELAY_SECONDS: ${PROCESSING_DELAY_SECONDS}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      ms2-reportes:
+        condition: service_started
+    networks:
+      - red_vm2
+
+  worker_2:
+    build: ./worker
+    container_name: worker_2
+    restart: unless-stopped
+    environment:
+      WORKER_NAME: worker-2
+      RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASS}@rabbitmq:5672/
+      RABBITMQ_QUEUE: ${RABBITMQ_QUEUE}
+      MS1_URL: http://${VM1_IP}:8001
+      MS2_URL: http://ms2-reportes:8002
+      PROCESSING_DELAY_SECONDS: ${PROCESSING_DELAY_SECONDS}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      ms2-reportes:
+        condition: service_started
+    networks:
+      - red_vm2
+
+volumes:
+  rabbitmq_data:
+
+networks:
+  red_vm2:
+    driver: bridge
